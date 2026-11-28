@@ -39,8 +39,11 @@ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/o
 
 1. Bump `version` in `Cargo.toml`; run `cargo build --release --locked` so
    `Cargo.lock` is consistent.
-2. Bump the default `VERSION` in `install.sh` to the new tag (it is pinned,
-   not dynamic).
+2. `install.sh` installs the latest release by default and resolves it at run
+   time; keep its `readonly PINNED_VERSION="vX.Y.Z"` fallback in sync with the
+   new tag.  The fallback is only used when the latest release cannot be
+   resolved.  `.github/workflows/release.yml` enforces that `Cargo.toml`,
+   `PINNED_VERSION`, and the tag all match, and fails the release otherwise.
 3. Validate: `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`,
    `cargo build --release --locked`.
 4. Commit the version bump to `main` and push.

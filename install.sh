@@ -14,7 +14,7 @@
 #   curl -fsSL .../install.sh | sudo bash -s -- --listen 0.0.0.0:5000
 #
 # Environment overrides (export before sudo -E, or prefix the command):
-#   OCI_REGISTRY_VERSION         release tag to install          (default: v0.5.0)
+#   OCI_REGISTRY_VERSION         release tag to install          (default: latest)
 #   OCI_REGISTRY_LISTEN          listen address                  (default: 0.0.0.0:5000)
 #   OCI_REGISTRY_DEFAULT_NAMESPACE  namespace for clients without ns (default: docker.io)
 #   OCI_REGISTRY_CHECK_CACHE_DIGEST validate cached blob digests (default: false)
@@ -43,7 +43,11 @@ readonly ENV_FILE="${CONFIG_DIR}/oci-registry.env"
 readonly UNIT_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 readonly DATA_DIR="/var/lib/oci-registry"
 
-VERSION="${OCI_REGISTRY_VERSION:-v0.5.0}"
+# Fallback tag used only when the latest release cannot be resolved.  Must stay
+# in sync with Cargo.toml; release.yml enforces this on every release.
+readonly PINNED_VERSION="v0.5.0"
+
+VERSION="${OCI_REGISTRY_VERSION:-latest}"
 LISTEN="${OCI_REGISTRY_LISTEN:-0.0.0.0:5000}"
 DEFAULT_NAMESPACE="${OCI_REGISTRY_DEFAULT_NAMESPACE:-docker.io}"
 CHECK_CACHE_DIGEST="${OCI_REGISTRY_CHECK_CACHE_DIGEST:-false}"
@@ -73,7 +77,7 @@ Usage: install.sh [options]
 Installs oci-registry as a systemd service with recommended defaults.
 
 Options:
-  --version <tag>      release tag to install (default: v0.5.0)
+  --version <tag>      release tag to install (default: latest)
   --listen <addr>      listen address, host:port (default: 0.0.0.0:5000)
   --force-config       overwrite an existing oci-registry.env
   -h, --help           show this help
@@ -116,13 +120,15 @@ validate_value "listen address" "${LISTEN}"
 validate_value "default namespace" "${DEFAULT_NAMESPACE}"
 validate_value "check-cache-digest" "${CHECK_CACHE_DIGEST}"
 validate_value "rust log" "${RUST_LOG_VALUE}"
-case "${VERSION}" in
-  v*) ;;
-  *) VERSION="v${VERSION}" ;;
-esac
-case "${VERSION}" in
-  *[[:cntrl:]]*) die "version contains control characters" ;;
-esac
+if [ "${VERSION}" != "latest" ]; then
+  case "${VERSION}" in
+    v*) ;;
+    *) VERSION="v${VERSION}" ;;
+  esac
+  case "${VERSION}" in
+    *[[:cntrl:]]*) die "version contains control characters" ;;
+  esac
+fi
 
 case "$(uname -m)" in
   x86_64|amd64) ;;
@@ -148,6 +154,34 @@ fetch() { # fetch <url> <output>
     *) return 1 ;;
   esac
 }
+
+resolve_latest_tag() {
+  local tag=""
+  # Follow the /releases/latest redirect first: it avoids the 60 req/h
+  # unauthenticated GitHub API limit.
+  if [ "${DL_TOOL}" = "curl" ]; then
+    tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+      "https://github.com/${REPO}/releases/latest" 2>/dev/null \
+      | sed -E 's#.*/tag/##' || true)"
+  fi
+  if ! printf '%s' "${tag}" | grep -qE '^v[0-9]'; then
+    tag="$(fetch "https://api.github.com/repos/${REPO}/releases/latest" /dev/stdout 2>/dev/null \
+      | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' \
+      | head -n1 | sed -E 's/.*"([^"]+)"$/\1/' || true)"
+  fi
+  printf '%s' "${tag}"
+}
+
+if [ "${VERSION}" = "latest" ] && [ -z "${LOCAL_BINARY}" ]; then
+  resolved="$(resolve_latest_tag)"
+  if printf '%s' "${resolved}" | grep -qE '^v[0-9]'; then
+    VERSION="${resolved}"
+    info "Resolved latest release: ${VERSION}"
+  else
+    VERSION="${PINNED_VERSION}"
+    warn "could not resolve latest release; falling back to ${VERSION}"
+  fi
+fi
 
 if [ -n "${LOCAL_BINARY}" ]; then
   [ -f "${LOCAL_BINARY}" ] || die "OCI_REGISTRY_BINARY not found: ${LOCAL_BINARY}"

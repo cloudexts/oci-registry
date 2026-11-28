@@ -30,6 +30,16 @@ jobs:
             exit 1
           fi
 
+      - name: Verify version consistency
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#v}"
+          grep -qE "^version = \"${ver}\"" Cargo.toml \
+            || { echo "::error::Cargo.toml version != ${tag}"; exit 1; }
+          grep -qE "^readonly PINNED_VERSION=\"${tag}\"" install.sh \
+            || { echo "::error::install.sh PINNED_VERSION != ${tag}"; exit 1; }
+          echo "version consistency ok: ${tag}"
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
