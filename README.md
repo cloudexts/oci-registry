@@ -1,5 +1,7 @@
 `oci-registry` is an implementation of the OCI Registry spec with a filesystem storage back-end.
 
+[简体中文](README-zh.md)
+
 [[_TOC_]]
 
 # Features
@@ -7,7 +9,6 @@
 	* This includes private, authenticated registries.  **This means that you can create an unauthenticated mirror of a private registry and expose it to the Internet.  Easily.  Don't do that.**
 * Local filesystem storage back-end
 * Small footprint; in my test system, the official `registry` uses approximately 130 MiB of memory to mirror docker.io; five replicas of `oci-registry` combined use approximately 60 MiB to mirror everything in [example.yaml](example.yaml), plus one private registry.  CPU is negligible for both.
-* A [helm chart][artifacthub]
 
 # Limitations
 * Pushing is not currently implemented; `oci-registry` only supports being a pull-through cache (a mirror) at this time.  Push support is planned.
@@ -19,31 +20,52 @@
 * If two clients request the same blob simultaneously, it will be downloaded from upstream twice in parallel instead of having the later request wait for the download to finish, then serve it from cache.  There are no data corruption issues, but it is suboptimal.  No fix is currently planned, but I'm open to one.
 * Has not yet had the [OCI distribution spec conformance test suite][oci-test-suite] run against it; only manual compatibility testing with `docker` and `containerd` has been performed.  This is planned after push support is implemented.
 
-# Examples
-## `docker`
-Mirroring `docker.io` is the default configuration.  Start `oci-registry`:
+# Installation
+## systemd (one-line install)
+One-line install for Linux amd64 systems using systemd:
 ```bash
-oci-registry --listen 0.0.0.0:8080 filesystem --root /tmp/oci-mirror
+curl -fsSL https://raw.githubusercontent.com/cloudexts/oci-registry/main/install.sh | sudo bash
 ```
 
-Configure Docker's `daemon.json` to use the registry:
-```json
-{
-	"registry-mirrors": ["http://localhost:8080"]
-}
+Override the default listen address:
+```bash
+curl -fsSL https://raw.githubusercontent.com/cloudexts/oci-registry/main/install.sh | sudo bash -s -- --listen 0.0.0.0:8080
 ```
 
-Restart Docker and it will start pulling images from `docker.io` through `oci-registry`.
+The installer verifies the release SHA256, installs the binary to `/usr/local/bin/oci-registry`, writes configuration to `/etc/oci-registry/oci-registry.env`, stores the cache at `/var/lib/oci-registry`, and installs a hardened systemd unit.  Follow the logs with `journalctl -u oci-registry`.  See [install.sh](install.sh) for all available options.
 
-**NOTE**:  Mirroring registries other than `docker.io` is not possible with Docker.
+NOTE:  `oci-registry` has no TLS or authentication of its own; it should sit behind a TLS-terminating reverse proxy such as [nginx][nginx-proxy].
 
-## `containerd`
-`containerd` provides a mechanism for mirroring any registry you want, and sends the upstream registry as a querystring parameter in all its requests.  This means that we can mirror any number of registries to `containerd` with a single instance of `oci-registry`.
+## Prebuilt binary
+Download the single release asset, make it executable, and run it:
+```bash
+curl -fL -o oci-registry https://github.com/cloudexts/oci-registry/releases/latest/download/oci-registry
+chmod +x oci-registry
+./oci-registry --listen 0.0.0.0:8080 filesystem --root /tmp/oci-mirror
+```
 
-## `cri-o`
-`cri-o` requires defining each registry you want to mirror, but you can use a separate path for each registry to inform `oci-registry` of which registry the request is for.
+## Build from source
+```bash
+cargo build --release --locked
+./target/release/oci-registry --listen 0.0.0.0:8080 filesystem --root /tmp/oci-mirror
+```
 
-### Configure `oci-registry`
+## Docker
+Build a single-architecture image into the local Docker daemon:
+```bash
+docker buildx build --platform linux/amd64 -t oci-registry --load .
+```
+Build and push a multi-architecture (x86-64 and arm64) image with a single manifest:
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/oci-registry --push .
+```
+Run the image, mounting a volume for the cache:
+```bash
+docker run -p 8080:80 -v oci-mirror:/var/lib/oci-registry oci-registry filesystem --root /var/lib/oci-registry
+```
+The container listens on port 80.  Pass any of the configuration options described below as additional arguments.
+
+# Upstream configuration
 `oci-registry`'s default configuration is to mirror any registry for which it receives requests, connecting to upstream with HTTPS, rejecting invalid certs, and using the namespace as the upstream registry host - e.g. requests for `gcr.io` images will be made to https://gcr.io/ - with the exception of `docker.io`, which will be pointed to https://registry-1.docker.io
 
 In short, `oci-registry`'s default configuration will work for most public registries, but can be added to with `--upstream-config-file`.  See [example.yaml](example.yaml) for real world examples, or the following contrived private registry example:
@@ -71,67 +93,17 @@ To avoid having to store credentials in a plaintext file, they can be set by sto
 UPSTREAM_CREDENTIALS='{"example.com": {"username": "example", "password": "hunter2"}, "docker.io": {"username": "aaa", "password": "bbb"}}'
 ```
 
-Note that this is not exposed in the Helm chart, because the configuration is already itself mounted in from a secret.
-
-### Configure `containerd`
-Recent versions of `containerd` (1.5+) use [per-host configuration files][containerd-hosts]; for older versions, config instructions can be found in the deprecated section [here][containerd-deprecated].
-
-Assuming default paths, make sure your `/etc/containerd/config.toml` contains the following:
-```toml
-[plugins."io.containerd.grpc.v1.cri".registry]
-	config_path = "/etc/containerd/certs.d"
-```
-
-Then, in `/etc/containerd/certs.d`, create a directory for each registry you want to mirror and create a `hosts.toml` pointing at `oci-registry`:
-```bash
-mkdir /etc/containerd/certs.d/docker.io
-cat > /etc/containerd/certs.d/docker.io/hosts.toml <<EOF
-server = "https://registry-1.docker.io"
-
-[host."http://localhost:8080"]
-	capabilities = ["pull", "resolve"]
-EOF
-
-mkdir /etc/containerd/certs.d/gcr.io
-cat > /etc/containerd/certs.d/gcr.io/hosts.toml <<EOF
-server = "https://gcr.io"
-
-[host."http://localhost:8080"]
-	capabilities = ["pull", "resolve"]
-EOF
-```
-
-The above example will configure `containerd` to attempt to pull `docker.io` and `gcr.io` manifests and blobs from `oci-registry` listening on `localhost:8080`, while sticking with the original hosts for pushing, and using the original hosts if something goes wrong with `oci-registry`.
-
-### Configure `cri-o`
-`cri-o` uses the common [`registries.conf`][registries-conf] configuration file to specify which registries to mirror.
-
-Assuming default paths, simply add the following to `/etc/containers/registries.conf`:
-```
-[[registry]]
-location = "docker.io"
-[[registry.mirror]]
-location = "localhost:8080/docker.io"
-insecure = true
-
-[[registry]]
-location = "gcr.io"
-[[registry.mirror]]
-location = "localhost:8080/gcr.io"
-insecure = true
-```
-
-The above example will configure `cri-o` to attempt to pull `docker.io` and `gcr.io` manifests and blobs from `oci-registry` listening on `localhost:8080`, while sticking with the original hosts for pushing, and using the original hosts if something goes wrong with `oci-registry`.
+# Examples
+Client-specific configuration guides:
+* [Docker](docs/docker.md)
+* [containerd](docs/containerd.md) - covers config versions 2, 3 and 4
+* [cri-o](docs/cri-o.md)
 
 # Community
 The Github repo is a mirror.  Project management is done in the [main repo][gitlab].  In addition, there is a [Matrix room][matrix].
 
-[artifacthub]: https://artifacthub.io/packages/helm/cronce/oci-registry
 [nginx-proxy]: https://docs.nginx.com/nginx/admin-guide/security-controls/terminating-ssl-http/
 [oci-test-suite]: https://github.com/opencontainers/distribution-spec/tree/main/conformance
-[containerd-hosts]: https://github.com/containerd/containerd/blob/main/docs/cri/config.md#registry-configuration
-[containerd-deprecated]: https://github.com/containerd/containerd/blob/main/docs/cri/registry.md#configure-registry-endpoint
-[registries-conf]: https://github.com/containers/image/blob/main/docs/containers-registries.conf.5.md#remapping-and-mirroring-registries
 [gitlab]: https://gitlab.cronce.io/foss/oci-registry
 [matrix]: https://matrix.to/#/%23oci-registry%3Acronce.io
 
