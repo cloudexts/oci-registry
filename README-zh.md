@@ -126,9 +126,8 @@ UPSTREAM_CREDENTIALS='{"example.com": {"username": "example", "password": "hunte
 
 # 社区
 
-GitHub 仓库为镜像，项目管理在 [GitLab 主仓库][gitlab] 进行。另有一个 [Matrix 房间][matrix]。
+项目托管在 GitHub。另有一个 [Matrix 房间][matrix]。
 
 [nginx-proxy]: https://docs.nginx.com/nginx/admin-guide/security-controls/terminating-ssl-http/
 [oci-test-suite]: https://github.com/opencontainers/distribution-spec/tree/main/conformance
-[gitlab]: https://gitlab.cronce.io/foss/oci-registry
 [matrix]: https://matrix.to/#/%23oci-registry%3Acronce.io

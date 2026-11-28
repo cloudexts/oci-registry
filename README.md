@@ -100,10 +100,9 @@ Client-specific configuration guides:
 * [cri-o](docs/cri-o.md)
 
 # Community
-The Github repo is a mirror.  Project management is done in the [main repo][gitlab].  In addition, there is a [Matrix room][matrix].
+The project is hosted on GitHub.  There is also a [Matrix room][matrix].
 
 [nginx-proxy]: https://docs.nginx.com/nginx/admin-guide/security-controls/terminating-ssl-http/
 [oci-test-suite]: https://github.com/opencontainers/distribution-spec/tree/main/conformance
-[gitlab]: https://gitlab.cronce.io/foss/oci-registry
 [matrix]: https://matrix.to/#/%23oci-registry%3Acronce.io
 
