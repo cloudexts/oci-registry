@@ -2,8 +2,6 @@
 
 [简体中文](README-zh.md)
 
-[[_TOC_]]
-
 # Features
 * Pull-through cache for _any_ registry, not just docker.io
 	* This includes private, authenticated registries.  **This means that you can create an unauthenticated mirror of a private registry and expose it to the Internet.  Easily.  Don't do that.**

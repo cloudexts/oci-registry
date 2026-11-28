@@ -2,8 +2,6 @@
 
 [English](README.md)
 
-[[_TOC_]]
-
 # 功能特性
 
 * 为任意 registry 提供拉取穿透缓存（pull-through cache），不限于 docker.io
