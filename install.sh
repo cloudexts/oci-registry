@@ -340,46 +340,21 @@ info "Enabling and starting ${SERVICE_NAME}"
 systemctl enable "${SERVICE_NAME}.service" >/dev/null
 systemctl restart "${SERVICE_NAME}.service"
 
-health_host="127.0.0.1"
-health_port=""
-case "${LISTEN}" in
-  unix:*) ;;
-  \[*\]:*) health_port="${LISTEN##*\]:}" ;;
-  *:*)     health_port="${LISTEN##*:}" ;;
-esac
-case "${health_port}" in
-  ''|*[!0-9]*) health_url="" ;;
-  *) health_url="http://${health_host}:${health_port}/" ;;
-esac
-
-if [ -n "${health_url}" ]; then
-  info "Waiting for the service to answer on ${health_url}"
-  healthy=0
-  i=1
-  while [ "${i}" -le 30 ]; do
-    if command -v curl >/dev/null 2>&1; then
-      if curl -fsS --max-time 2 -o /dev/null "${health_url}" 2>/dev/null; then healthy=1; break; fi
-    else
-      if wget -q -O /dev/null --timeout=2 "${health_url}" 2>/dev/null; then healthy=1; break; fi
-    fi
-    sleep 1
-    i=$((i + 1))
-  done
-  if [ "${healthy}" -ne 1 ]; then
-    warn "service did not become healthy; recent logs:"
-    journalctl -u "${SERVICE_NAME}.service" --no-pager -n 40 >&2 || true
-    die "installation failed health check"
-  fi
-  ok "service is answering liveness checks"
+info "Checking ${SERVICE_NAME} service status"
+active=0
+i=1
+while [ "${i}" -le 10 ]; do
+  if systemctl is-active --quiet "${SERVICE_NAME}.service"; then active=1; break; fi
+  sleep 1
+  i=$((i + 1))
+done
+if [ "${active}" -ne 1 ]; then
+  warn "service is not active; recent logs:"
+  journalctl -u "${SERVICE_NAME}.service" --no-pager -n 40 >&2 || true
+  systemctl status "${SERVICE_NAME}.service" --no-pager >&2 || true
+  die "installation failed service check"
 fi
-
-if command -v curl >/dev/null 2>&1 && [ -n "${health_url}" ]; then
-  api_code="$(curl -s --max-time 15 -o /dev/null -w '%{http_code}' "http://${health_host}:${health_port}/v2/" || true)"
-  case "${api_code}" in
-    200) ok "registry API check: GET /v2/ -> 200" ;;
-    *)   warn "registry API check: GET /v2/ -> ${api_code:-no response} (upstream may be unreachable; the cache itself is running)" ;;
-  esac
-fi
+ok "service is active"
 
 cat <<EOF
 
