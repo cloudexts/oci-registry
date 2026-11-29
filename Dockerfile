@@ -31,6 +31,8 @@ WORKDIR /repo
 # Compile dependencies in their own layer so they are only rebuilt when the
 # manifests change.
 COPY Cargo.toml Cargo.lock /repo/
+COPY dkregistry/Cargo.toml /repo/dkregistry/
+COPY dkregistry/src /repo/dkregistry/src
 COPY benches /repo/benches
 RUN \
 	target_flag=""; \

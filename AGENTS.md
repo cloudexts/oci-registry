@@ -12,6 +12,8 @@ GitHub release artifacts.
 ## Project layout
 
 * `src/` - application source: `api`, `image`, `storage`, `upstream`, `util`
+* `dkregistry/` - vendored `dkregistry` crate (Cargo workspace member); see its
+  README for the upstream commit and license notes
 * `benches/` - benchmarks
 * `testdata/` - test fixtures
 * `tools/` - auxiliary tooling
@@ -37,8 +39,8 @@ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/o
 
 ## Release process
 
-1. Bump `version` in `Cargo.toml`; run `cargo build --release --locked` so
-   `Cargo.lock` is consistent.
+1. Bump `version` in the root `Cargo.toml`; run `cargo build --release --locked`
+   so `Cargo.lock` is consistent.
 2. `install.sh` installs the latest release by default and resolves it at run
    time; keep its `readonly PINNED_VERSION="vX.Y.Z"` fallback in sync with the
    new tag.  The fallback is only used when the latest release cannot be

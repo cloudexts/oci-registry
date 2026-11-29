@@ -1,0 +1,4 @@
+# Format this vendored crate with rustfmt defaults instead of inheriting the
+# workspace-level .rustfmt.toml (hard tabs, 250 columns), which is tuned for
+# oci-registry.  Keeping upstream style here makes local patches easier to diff
+# against dkregistry-rs.
